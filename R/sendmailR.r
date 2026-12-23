@@ -24,8 +24,15 @@
   paste(paste0(prefix, charset, encoding, subject, suffix), collapse = " ")
 }
 
+.extract_address <- function(x) {
+  if (length(x) == 0L)
+    return(x)
+  has_angle <- grepl("<[^<>]+>", x)
+  x[has_angle] <- sub(".*<([^<>]+)>.*", "\\1", x[has_angle])
+  gsub("^\\s+|\\s+$", "", x)
+}
+
 .get_recipients <- function(headers) {
-  # TODO: parse e-mail from "name <a@b.com>"
   res <- headers$To
   if (!is.null(headers$Cc)) {
     res <- c(res, headers$Cc)
@@ -33,7 +40,7 @@
   if (!is.null(headers$Bcc)) {
     res <- c(res, headers$Bcc)
   }
-  res
+  .extract_address(res)
 }
 
 .write_mail <- function(headers, msg, sock) {
@@ -117,13 +124,14 @@
   ## >> HELO localhost
   ## << 250 mail.statistik.uni-dortmund.de
   send_command(paste("HELO ", nodename), 250)
-  ## >> MAIL FROM: <foo@bah.com>
+  ## >> MAIL FROM:<foo@bah.com>
   ## << 250 2.1.0 Ok
-  send_command(paste("MAIL FROM: ", headers$From), 250)
-  ## >> RCPT TO: <bah@baz.org>
+  from <- .extract_address(headers$From)
+  send_command(sprintf("MAIL FROM:<%s>", from), 250)
+  ## >> RCPT TO:<bah@baz.org>
   ## << 250 2.1.5 Ok
   recipients <- .get_recipients(headers)
-  sapply(recipients, function(x) send_command(paste("RCPT TO: ", x), 250))
+  sapply(recipients, function(x) send_command(sprintf("RCPT TO:<%s>", x), 250))
   ## >> DATA
   ## << 354 blah fu
   send_command("DATA", 354)
@@ -160,7 +168,7 @@
   # Default to force
   if (is.null(curlopts$use_ssl)) curlopts$use_ssl <- "force"
 
-  from <- headers$From
+  from <- .extract_address(headers$From)
   to <- .get_recipients(headers)
 
   # use temporary file for .write_mail
